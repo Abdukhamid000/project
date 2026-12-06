@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const createUserSchema = z.object({
-  email: z.email().nullable(),
+  email: z.email().nullable().optional(),
   name: z.string().max(255).min(1),
   phone: z
     .string()

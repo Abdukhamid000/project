@@ -1,4 +1,12 @@
-import { Controller, Get, Query, Req, Res } from '@nestjs/common';
+import {
+  Controller,
+  Cookies,
+  Get,
+  Query,
+  Req,
+  Res,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Request, Response } from 'express';
@@ -25,6 +33,7 @@ export class AuthController {
       secure: true,
       maxAge: 10 * 60 * 1000,
       sameSite: 'lax' as const,
+      path: '/telegram',
     };
     res.cookie('tg_oauth_state', state, cookieOptions);
     res.cookie('tg_code_verifier', codeVerifier, cookieOptions);
@@ -52,23 +61,19 @@ export class AuthController {
   async handleTelegramCallback(
     @Req() req: Request,
     @Res() res: Response,
-    @Query({ schema: TelegramCallbackSchema }) { code }: TelegramCallbackDto,
+    @Query({ schema: TelegramCallbackSchema })
+    { code, state }: TelegramCallbackDto,
+    @Cookies('tg_oauth_state') savedState: string,
+    @Cookies('tg_code_verifier') codeVerifier: string,
   ) {
-    const savedState = req.cookies?.['tg_oauth_state'];
-    const codeVerifier = req.cookies?.['tg_code_verifier'];
+    if (savedState !== state)
+      throw new UnauthorizedException('State is not same');
 
     // Clear temporary OAuth cookies right away
     res.clearCookie('tg_oauth_state');
     res.clearCookie('tg_code_verifier');
 
-    const { data } = await this.authService.exchangeTelegramCode({
-      code,
-      codeVerifier,
-    });
-
-    const session = await this.authService.extractUserFromIdToken({
-      idToken: data.id_token!,
-    });
+    await this.authService.loginWithTelegram({ code, codeVerifier });
 
     res.end();
   }

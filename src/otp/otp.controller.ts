@@ -13,6 +13,7 @@ export class OtpController {
     return this.otpService.requestCode(phone);
   }
 
+  @HttpCode(HttpStatus.OK)
   @Post('/verify')
   async verifyOtp(
     @Body({ schema: OtpVerifyDto }) { phone, code }: OtpVerifyDtoType,

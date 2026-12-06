@@ -1,8 +1,10 @@
-import z from 'zod/v4';
+import z from 'zod';
 
 export const OtpSendDto = z
   .object({
-    phone: z.e164({ error: 'Invalid phone number format' }),
+    phone: z
+      .string()
+      .regex(/^\+998\d{9}$/, { error: 'Invalid phone number format' }),
   })
   .meta({
     description: 'OTP send DTO',

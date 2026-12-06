@@ -12,6 +12,7 @@ import { TelegramOtpSender } from './providers/telegram-otp.sender.js';
     HttpClientModule.register({
       timeout: '5s',
       baseUrl: 'https://api.telegram.org',
+      name: 'telegram-bot',
     }),
     AuthModule,
   ],
@@ -22,6 +23,10 @@ import { TelegramOtpSender } from './providers/telegram-otp.sender.js';
     {
       provide: OTP_SENDER,
       inject: [ConfigService, TelegramOtpSender],
+      // REVIEW: with OTP_CHANNEL=sms this provides '' as the sender, so the app boots
+      // fine and then crashes with "this.sender.send is not a function" on the first
+      // request. Until SmsOtpSender exists, throw here instead, so a misconfiguration
+      // fails at startup, not on a user's request.
       useFactory: (cfg: ConfigService, tg: TelegramOtpSender) =>
         cfg.getOrThrow('OTP_CHANNEL') === 'telegram' ? tg : '',
     },

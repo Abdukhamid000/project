@@ -5,6 +5,10 @@ export const envSchema = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
   PORT: z.coerce.number().int().default(3000),
+  OTP_CHANNEL: z.enum(['telegram', 'sms']).default('telegram'),
+  OTP_SECRET: z.string(),
+  TELEGRAM_BOT_TOKEN: z.string(),
+  TELEGRAM_CHAT_ID: z.string(),
   DB_URL: z.url(),
   TELEGRAM_BASE_URL: z.url(),
   TELEGRAM_CLIENT_ID: z.coerce.number().int(),

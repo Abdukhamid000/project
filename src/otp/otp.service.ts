@@ -1,12 +1,15 @@
 import {
+  BadRequestException,
   HttpException,
+  HttpStatus,
   Inject,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, eq, gt, lt, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import crypto from 'node:crypto';
 import { AuthService } from '../auth/auth.service.js';
@@ -18,6 +21,7 @@ import {
 
 @Injectable()
 export class OtpService {
+  private logger = new Logger(OtpService.name);
   constructor(
     @Inject(OTP_SENDER) private sender: OtpSender,
     private cfg: ConfigService,
@@ -26,10 +30,10 @@ export class OtpService {
     private db: NodePgDatabase,
   ) {}
 
-  hashCode(code: string) {
+  hashCode(code: string, phone: string) {
     return crypto
-      .createHash('sha256', this.cfg.getOrThrow('OTP_SECRET'))
-      .update(code)
+      .createHmac('sha256', this.cfg.getOrThrow('OTP_SECRET'))
+      .update(`${phone}:${code}`)
       .digest('hex');
   }
 
@@ -37,53 +41,66 @@ export class OtpService {
     return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
   }
 
-  async findOtpByPhone(phone: string) {
-    return this.db
-      .select()
-      .from(otpCodesTable)
-      .where(eq(otpCodesTable.phone, phone))
-      .orderBy(desc(otpCodesTable.createdAt))
-      .limit(1);
-  }
-
   async verifyOtp(phone: string, code: string) {
-    const [existingOtp] = await this.findOtpByPhone(phone);
+    const [row] = await this.db
+      .update(otpCodesTable)
+      .set({ attempts: sql`${otpCodesTable.attempts} + 1` })
+      .where(
+        and(
+          eq(otpCodesTable.phone, phone),
+          eq(otpCodesTable.used, false),
+          gt(otpCodesTable.expiresAt, sql`now()`),
+          lt(otpCodesTable.attempts, 5),
+        ),
+      )
+      .returning({
+        id: otpCodesTable.id,
+        hashedCode: otpCodesTable.hashedCode,
+      });
+
+    if (!row) {
+      throw new BadRequestException('Invalid or expired OTP code');
+    }
+
+    const hashedCode = this.hashCode(code, phone);
     if (
-      !existingOtp ||
-      existingOtp.used ||
-      existingOtp.expiresAt.getTime() < Date.now()
+      !crypto.timingSafeEqual(
+        Buffer.from(hashedCode, 'hex'),
+        Buffer.from(row.hashedCode, 'hex'),
+      )
     ) {
-      throw new HttpException('Invalid or expired OTP code', 400);
+      throw new BadRequestException('Invalid or expired OTP');
     }
 
-    const hashedCode = this.hashCode(code);
-    if (existingOtp.hashedCode !== hashedCode) {
-      await this.db
-        .update(otpCodesTable)
-        .set({ attempts: sql`${otpCodesTable.attempts} + 1` })
-        .where(eq(otpCodesTable.phone, phone));
-      throw new HttpException('Invalid OTP code', 400);
-    }
-
-    if (existingOtp.attempts >= 5) {
-      throw new HttpException(
-        'Too many attempts. Please request a new code.',
-        429,
-      );
-    }
-
-    await this.db
+    const [consumed] = await this.db
       .update(otpCodesTable)
       .set({ used: true })
-      .where(eq(otpCodesTable.phone, phone));
+      .where(
+        and(
+          eq(otpCodesTable.id, row.id),
+          eq(otpCodesTable.used, false),
+          eq(otpCodesTable.hashedCode, row.hashedCode), // prevent TOCTOU: don't burn a new code
+        ),
+      )
+      .returning({ id: otpCodesTable.id });
+
+    if (!consumed) {
+      throw new BadRequestException('Invalid or expired OTP code');
+    }
 
     return { token: await this.authService.signToken({ phone }) };
   }
 
+  // REVIEW [HIGH]: SMS-pumping / cost abuse. Restricting to +998 was the biggest win.
+  // Still open: the only other limit is 1 code per phone per 60s - up to 60 SMS/hour to
+  // ONE number, and unlimited numbers per client. Add:
+  //  - per-IP rate limit: @nestjs/throttler on this route (first-party, see AGENTS.md);
+  //  - a per-phone daily cap (e.g. send_count + window_started_at columns on this row,
+  //    because one row per phone keeps no history to count).
   async requestCode(phone: string) {
     const code = this.generateOtp();
 
-    const hashedCode = this.hashCode(code);
+    const hashedCode = this.hashCode(code, phone);
     const [row] = await this.db
       .insert(otpCodesTable)
       .values({
@@ -107,13 +124,16 @@ export class OtpService {
     if (!row) {
       throw new HttpException(
         'Too many requests. Please wait before requesting a new code.',
-        429,
+        HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     try {
       await this.sender.send(phone, code);
     } catch (e) {
+      await this.db.delete(otpCodesTable).where(eq(otpCodesTable.id, row.id));
+
+      this.logger.error(`Failed to send OTP code to ${phone}: ${e}`);
       throw new ServiceUnavailableException('Failed to send OTP code');
     }
   }

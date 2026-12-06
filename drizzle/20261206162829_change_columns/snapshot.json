@@ -1,0 +1,90 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d0583d14-e3cb-40a5-8370-edf988a52032",
+  "prevIds": [
+    "d31ad158-000b-4596-9226-0a50693435b3"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "otp_codes",
+        "hashed_code"
+      ],
+      "writes": [
+        "s|colprop|public.otp_codes.hashed_code.type",
+        "s|colprop|public.otp_codes.hashed_code.default"
+      ],
+      "reads": [
+        "n|tbl|public.otp_codes",
+        "n|sch|public",
+        "n|col|public.otp_codes.hashed_code"
+      ],
+      "sqlHash": "13d8fd8a7f5ab508"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "otp_codes",
+        "phone"
+      ],
+      "writes": [
+        "s|colprop|public.otp_codes.phone.type",
+        "s|colprop|public.otp_codes.phone.default"
+      ],
+      "reads": [
+        "n|tbl|public.otp_codes",
+        "n|sch|public",
+        "n|col|public.otp_codes.phone"
+      ],
+      "sqlHash": "4fc6f18d181ddc94"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "otp_codes",
+        "created_at"
+      ],
+      "writes": [
+        "s|colprop|public.otp_codes.created_at.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.otp_codes",
+        "n|sch|public",
+        "n|col|public.otp_codes.created_at"
+      ],
+      "sqlHash": "287e2f30829765bf"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"otp_codes\",\"hashed_code\"]",
+      "set": {
+        "type": "varchar(64)"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"otp_codes\",\"phone\"]",
+      "set": {
+        "type": "varchar(16)"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"otp_codes\",\"created_at\"]",
+      "set": {
+        "notNull": true
+      }
+    }
+  ]
+}
